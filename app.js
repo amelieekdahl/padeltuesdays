@@ -2,7 +2,7 @@ const STORAGE_KEY = 'padel-tuesdays';
 const SHEETS_API = 'https://script.google.com/macros/s/AKfycbzUx9fK6HddJj8qd8OXSOWqhQaJS9nSDBfh9c3AVGyst6ExS_fgXf-H1gh_ipxCVgfp/exec';
 
 const SEASON_START = new Date('2026-08-18T00:00:00'); // Season 2 — first Tuesday
-const TOTAL_WEEKS = 19; // Aug 18 → Dec 22 2026
+const TOTAL_WEEKS = 17; // Aug 18 → Dec 22 2026 (19 Tuesdays minus 2 skipped)
 
 // Cache for loaded data to avoid constant fetches
 let _cachedData = null;
@@ -365,10 +365,19 @@ function getDefaultGroupForWeek(weekNum) {
     return isoWeek % 2 === 0 ? 'B' : 'A';
 }
 
+// Tuesdays with no game — the schedule jumps over these dates
+const SKIPPED_DATES = ['2026-10-27', '2026-11-03'];
+
 function getWeekDate(weekNum) {
     const d = new Date(SEASON_START);
-    d.setDate(d.getDate() + (weekNum - 1) * 7);
-    return d;
+    let played = 0;
+    while (true) {
+        if (!SKIPPED_DATES.includes(toLocalDateString(d))) {
+            played++;
+            if (played === weekNum) return d;
+        }
+        d.setDate(d.getDate() + 7);
+    }
 }
 
 // Format a Date object to local YYYY-MM-DD string (avoids UTC shift)
@@ -501,7 +510,7 @@ function renderSchedule() {
 
     let html = `
         <div class="info-box info" style="margin-bottom:1.25rem;">
-            <strong>Season schedule</strong> — All 19 weeks listed with who's playing. Change a player in any week to set a backup before matches are generated.
+            <strong>Season schedule</strong> — All ${TOTAL_WEEKS} weeks listed with who's playing. Change a player in any week to set a backup before matches are generated.
             Weeks that already have matches generated are locked 🔒.
         </div>
         <div class="schedule-table-wrap">
@@ -515,7 +524,12 @@ function renderSchedule() {
             </tr></thead>
             <tbody>`;
 
+    // Upcoming/active weeks go on top; completed weeks move to the bottom
+    const upcomingRows = [];
+    const pastRows = [];
+
     for (let i = 0; i < TOTAL_WEEKS; i++) {
+        const rowStartLen = html.length;
         const weekNum = i + 1;
         const weekDate = getWeekDate(weekNum);
         const defaultGroup = getDefaultGroupForWeek(weekNum);
@@ -536,7 +550,9 @@ function renderSchedule() {
         } else if (isCurrentWeek) {
             const filledCount = (sw.players || []).filter(p => p && p !== '' && p !== '\u200b').length;
             const ready = filledCount === 8;
-            statusBadge = `<button class="btn btn-primary sched-create-btn" onclick="generateFromSchedule()" ${ready ? '' : 'disabled'} title="${ready ? 'Generate matches for week ' + weekNum : 'Need 8 players'}">🎲 Create matches</button>`;
+            statusBadge = '<span class="sched-badge sched-active">⭐ Next</span>';
+            // Button is rendered under the player slots (see below) so it stays visible on mobile
+            var createBtnHtml = `<button class="btn btn-primary sched-create-btn" style="margin-top:0.5rem;width:100%;" onclick="generateFromSchedule()" ${ready ? '' : 'disabled'} title="${ready ? 'Generate matches for week ' + weekNum : 'Need 8 players'}">🎲 Create matches${ready ? '' : ' (need 8 players)'}</button>`;
         } else {
             statusBadge = '<span class="sched-badge sched-planned">Planned</span>';
         }
@@ -621,11 +637,23 @@ function renderSchedule() {
             }
             html += `</div>`;
             html += `<button class="btn btn-secondary" style="padding:0.2rem 0.5rem;font-size:0.7rem;margin-top:0.3rem;" onclick="resetScheduleWeek(${i})">↺ Default</button>`;
+            if (isCurrentWeek && createBtnHtml) html += createBtnHtml;
         }
 
         html += `</td>
             <td>${statusBadge}</td>
         </tr>`;
+
+        const rowHtml = html.slice(rowStartLen);
+        html = html.slice(0, rowStartLen);
+        const isDone = locked && data.weeks[i] && data.weeks[i].completed;
+        (isDone ? pastRows : upcomingRows).push(rowHtml);
+    }
+
+    html += upcomingRows.join('');
+    if (pastRows.length > 0) {
+        html += `<tr class="sched-divider"><td colspan="5" style="padding:0.75rem 0.5rem;font-weight:700;color:var(--text-muted);border-top:2px solid var(--border, #ccc);">📜 Previous games</td></tr>`;
+        html += pastRows.reverse().join('');
     }
 
     html += `</tbody></table></div>`;
@@ -1720,6 +1748,25 @@ function updateLeaderboard() {
     });
 
     html += '</tbody></table>';
+
+    // Subs & fill-ins — shown separately so they don't affect the main ranking
+    if (subs.length > 0) {
+        html += `<h3 style="margin:1.5rem 0 0.5rem;">🟠 Subs</h3>
+        <p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:0.5rem;">Not part of the championship ranking.</p>
+        <table class="leaderboard-table">
+            <thead><tr>
+                <th>Player</th><th>Avg/Week</th><th>Total</th><th>Weeks</th>
+            </tr></thead><tbody>`;
+        subs.forEach(p => {
+            html += `<tr>
+                <td><strong>${p.name}</strong> <span style="font-size:0.7rem;color:var(--text-muted)">${p.groupTag}</span></td>
+                <td>${p.avg.toFixed(1)}</td>
+                <td style="font-size:0.85rem;color:var(--text-muted)">${p.games}</td>
+                <td style="font-size:0.85rem;color:var(--text-muted)">${p.weeksPlayed}</td>
+            </tr>`;
+        });
+        html += '</tbody></table>';
+    }
 
     document.getElementById('leaderboardContent').innerHTML = lastSeasonHtml + html;
 }
