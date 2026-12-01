@@ -532,7 +532,8 @@ function renderSchedule() {
             </tr></thead>
             <tbody>`;
 
-    // Upcoming/active weeks go on top; completed weeks move to the bottom
+    // Keep past dates below upcoming sessions, even when no results were saved.
+    const today = toLocalDateString(new Date());
     const upcomingRows = [];
     const pastRows = [];
 
@@ -546,6 +547,7 @@ function renderSchedule() {
         const sw = data.scheduleWeeks[i];
         const locked = sw.locked;
         const players = sw.players || [...defaultPlayers];
+        const isPastDate = toLocalDateString(weekDate) < today;
         const cancelled = CANCELLED_DATES.includes(toLocalDateString(weekDate));
         const isCurrentWeek = !cancelled && (getNextWeekNumber(data) === weekNum); // next to be generated
 
@@ -565,7 +567,7 @@ function renderSchedule() {
             // Button is rendered under the player slots (see below) so it stays visible on mobile
             var createBtnHtml = `<button class="btn btn-primary sched-create-btn" style="margin-top:0.5rem;width:100%;" onclick="generateFromSchedule()" ${ready ? '' : 'disabled'} title="${ready ? 'Generate matches for week ' + weekNum : 'Need 8 players'}">🎲 Create matches${ready ? '' : ' (need 8 players)'}</button>`;
         } else {
-            statusBadge = '<span class="sched-badge sched-planned">Planned</span>';
+            statusBadge = `<span class="sched-badge sched-planned">${isPastDate ? 'Past' : 'Planned'}</span>`;
         }
 
         html += `<tr class="${locked ? 'sched-row-locked' : ''} ${isCurrentWeek ? 'sched-row-next' : ''}">
@@ -660,8 +662,8 @@ function renderSchedule() {
         const rowHtml = html.slice(rowStartLen);
         html = html.slice(0, rowStartLen);
         const matchWeek = data.weeks.find(week => week.date === toLocalDateString(weekDate));
-        const isDone = cancelled || (matchWeek && matchWeek.completed);
-        (isDone ? pastRows : upcomingRows).push(rowHtml);
+        const isPast = isPastDate || cancelled || (matchWeek && matchWeek.completed);
+        (isPast ? pastRows : upcomingRows).push(rowHtml);
     }
 
     html += upcomingRows.join('');
