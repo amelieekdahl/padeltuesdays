@@ -344,7 +344,12 @@ function getAllPlayers(data) {
 
 // Figure out which group's turn it is for the next week
 function getNextWeekNumber(data) {
-    return data.weeks.length + 1;
+    const latestDate = data.weeks.reduce((latest, week) => week.date > latest ? week.date : latest, '');
+    for (let number = 1; number <= TOTAL_WEEKS; number++) {
+        const date = toLocalDateString(getWeekDate(number));
+        if (date > latestDate && !CANCELLED_DATES.includes(date)) return number;
+    }
+    return TOTAL_WEEKS + 1;
 }
 
 function getISOWeekNumber(d) {
@@ -495,7 +500,7 @@ function renderSchedule() {
         const weekNum = i + 1;
         const defaultGroup = getDefaultGroupForWeek(weekNum);
         const defaultPlayers = defaultGroup === 'A' ? data.groupA : data.groupB;
-        const locked = !!(data.weeks[i]);
+        const locked = data.weeks.some(week => week.date === toLocalDateString(getWeekDate(weekNum)));
 
         if (!data.scheduleWeeks[i]) {
             // New entry — seed from default roster, not yet customised
@@ -542,14 +547,14 @@ function renderSchedule() {
         const locked = sw.locked;
         const players = sw.players || [...defaultPlayers];
         const cancelled = CANCELLED_DATES.includes(toLocalDateString(weekDate));
-        const isCurrentWeek = !cancelled && (data.weeks.length === i); // next to be generated
+        const isCurrentWeek = !cancelled && (getNextWeekNumber(data) === weekNum); // next to be generated
 
         // Status
         let statusBadge;
         if (cancelled) {
             statusBadge = '<span class="sched-badge sched-planned">🚫 Cancelled</span>';
         } else if (locked) {
-            const matchWeek = data.weeks[i];
+            const matchWeek = data.weeks.find(week => week.date === toLocalDateString(weekDate));
             statusBadge = matchWeek && matchWeek.completed
                 ? '<span class="sched-badge sched-done">✅ Done</span>'
                 : '<span class="sched-badge sched-active">⏳ Active</span>';
@@ -654,7 +659,8 @@ function renderSchedule() {
 
         const rowHtml = html.slice(rowStartLen);
         html = html.slice(0, rowStartLen);
-        const isDone = cancelled || (locked && data.weeks[i] && data.weeks[i].completed);
+        const matchWeek = data.weeks.find(week => week.date === toLocalDateString(weekDate));
+        const isDone = cancelled || (matchWeek && matchWeek.completed);
         (isDone ? pastRows : upcomingRows).push(rowHtml);
     }
 
@@ -666,7 +672,7 @@ function renderSchedule() {
 
     html += `</tbody></table></div>`;
 
-    if (data.weeks.length >= TOTAL_WEEKS) {
+    if (getNextWeekNumber(data) > TOTAL_WEEKS) {
         html += `<p style="color:var(--green);font-weight:600;margin-top:1rem;">🏆 Season complete!</p>`;
     }
 
@@ -713,7 +719,7 @@ function resetScheduleWeek(weekIdx) {
 
 function generateFromSchedule() {
     const data = loadData();
-    const nextIdx = data.weeks.length;
+    const nextIdx = getNextWeekNumber(data) - 1;
     if (nextIdx >= TOTAL_WEEKS) { showToast('Season complete! 🏆'); return; }
 
     const sw = data.scheduleWeeks[nextIdx];
@@ -762,7 +768,7 @@ function generateFromSchedule() {
 
     showSection('matchday');
     populateWeekSelect();
-    document.getElementById('weekSelect').value = weekNum - 1;
+    document.getElementById('weekSelect').value = data.weeks.length - 1;
     loadWeek();
     updateSeasonBar();
     showToast(`Week ${weekNum} generated! 🎲`);
@@ -976,7 +982,7 @@ function confirmAndGenerate() {
         return;
     }
 
-    if (data.weeks.length >= TOTAL_WEEKS) {
+    if (getNextWeekNumber(data) > TOTAL_WEEKS) {
         showToast('Season complete! 🏆');
         return;
     }
@@ -990,7 +996,7 @@ function confirmAndGenerate() {
         for (const p of a) for (const q of b) data.pairingHistory.push([p, q, 'opponent']);
     }
 
-    const weekNum = data.weeks.length + 1;
+    const weekNum = getNextWeekNumber(data);
     const weekDate = getWeekDate(weekNum);
     const defaultGroup = getDefaultGroupForWeek(weekNum);
     const defaultPlayers = defaultGroup === 'A' ? data.groupA : data.groupB;
@@ -1038,7 +1044,7 @@ function confirmAndGenerate() {
     // Switch to match day view
     showSection('matchday');
     populateWeekSelect();
-    document.getElementById('weekSelect').value = weekNum - 1;
+    document.getElementById('weekSelect').value = data.weeks.length - 1;
     loadWeek();
     updateSeasonBar();
     showToast(`Week ${weekNum} generated! 🎲`);
@@ -2155,7 +2161,7 @@ function saveMatchModal() {
         showToast(`Week ${week.number} updated! ✏️`);
     } else {
         // Add mode — insert as a new completed week
-        const weekNum = data.weeks.length + 1;
+        const weekNum = getNextWeekNumber(data);
 
         const week = {
             number: weekNum,
