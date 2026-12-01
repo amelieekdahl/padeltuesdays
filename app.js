@@ -368,6 +368,9 @@ function getDefaultGroupForWeek(weekNum) {
 // Tuesdays with no game — the schedule jumps over these dates
 const SKIPPED_DATES = ['2026-10-27', '2026-11-03'];
 
+// Keep cancelled sessions visible without shifting later dates or week numbers.
+const CANCELLED_DATES = ['2026-11-24'];
+
 function getWeekDate(weekNum) {
     const d = new Date(SEASON_START);
     let played = 0;
@@ -538,11 +541,14 @@ function renderSchedule() {
         const sw = data.scheduleWeeks[i];
         const locked = sw.locked;
         const players = sw.players || [...defaultPlayers];
-        const isCurrentWeek = (data.weeks.length === i); // next to be generated
+        const cancelled = CANCELLED_DATES.includes(toLocalDateString(weekDate));
+        const isCurrentWeek = !cancelled && (data.weeks.length === i); // next to be generated
 
         // Status
         let statusBadge;
-        if (locked) {
+        if (cancelled) {
+            statusBadge = '<span class="sched-badge sched-planned">🚫 Cancelled</span>';
+        } else if (locked) {
             const matchWeek = data.weeks[i];
             statusBadge = matchWeek && matchWeek.completed
                 ? '<span class="sched-badge sched-done">✅ Done</span>'
@@ -563,7 +569,9 @@ function renderSchedule() {
             <td><span class="group-indicator group-${defaultGroup.toLowerCase()}" style="padding:0.2rem 0.5rem;font-size:0.7rem;">${groupLabel}</span></td>
             <td>`;
 
-        if (locked) {
+        if (cancelled) {
+            html += '<span style="color:var(--text-muted)">No games — session cancelled.</span>';
+        } else if (locked) {
             // Show players as read-only chips
             html += `<div class="sched-player-list">${players.filter(p => p && p !== '\u200b').map(p => {
                 const isSub = !defaultPlayers.includes(p);
@@ -646,7 +654,7 @@ function renderSchedule() {
 
         const rowHtml = html.slice(rowStartLen);
         html = html.slice(0, rowStartLen);
-        const isDone = locked && data.weeks[i] && data.weeks[i].completed;
+        const isDone = cancelled || (locked && data.weeks[i] && data.weeks[i].completed);
         (isDone ? pastRows : upcomingRows).push(rowHtml);
     }
 
@@ -1774,7 +1782,14 @@ function updateLeaderboard() {
 // ==================== HISTORY ====================
 function updateHistory() {
     const data = loadData();
-    const allWeeks = [...data.weeks].reverse();
+    const allWeeks = [...data.weeks];
+    for (let number = 1; number <= TOTAL_WEEKS; number++) {
+        const date = toLocalDateString(getWeekDate(number));
+        if (CANCELLED_DATES.includes(date) && !allWeeks.some(week => week.date === date)) {
+            allWeeks.push({ number, date, group: getDefaultGroupForWeek(number) });
+        }
+    }
+    allWeeks.sort((a, b) => b.date.localeCompare(a.date));
 
     if (allWeeks.length === 0) {
         document.getElementById('historyContent').innerHTML = `
@@ -1786,6 +1801,15 @@ function updateHistory() {
     for (const week of allWeeks) {
         const weekIndex = data.weeks.indexOf(week);
         const groupLabel = week.group === 'A' ? '🔵 A' : '🟣 B';
+        if (CANCELLED_DATES.includes(week.date)) {
+            html += `<div class="week-history">
+                <div class="week-history-header">
+                    <span>🚫 Week ${week.number} — ${week.date} ${groupLabel} • Cancelled</span>
+                </div>
+                <div style="padding:1rem;color:var(--text-muted)">No games — session cancelled.</div>
+            </div>`;
+            continue;
+        }
         const statusIcon = week.completed ? '✅' : '⏳';
         const subsInfo = week.subs && week.subs.length > 0 ? ` • Subs: ${week.subs.join(', ')}` : '';
         html += `<div class="week-history">
