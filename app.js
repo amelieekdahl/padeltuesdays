@@ -374,7 +374,7 @@ function getDefaultGroupForWeek(weekNum) {
 const SKIPPED_DATES = ['2026-10-27', '2026-11-03'];
 
 // Keep cancelled sessions visible without shifting later dates or week numbers.
-const CANCELLED_DATES = ['2026-11-24'];
+const CANCELLED_DATES = ['2026-11-24', '2026-12-01'];
 
 function getWeekDate(weekNum) {
     const d = new Date(SEASON_START);
